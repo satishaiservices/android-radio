@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,16 +33,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.satishyadav.ragaradio.player.PlaybackUiState
+import `in`.satishyadav.ragaradio.player.SleepTimerController
+import `in`.satishyadav.ragaradio.player.SleepTimerState
 
 @Composable
 fun NowPlayingBar(
     playbackState: PlaybackUiState,
+    sleepTimerState: SleepTimerState,
+    equalizerEnabled: Boolean,
     onTogglePlayPause: () -> Unit,
     onStop: () -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
+    onOpenEqualizer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val station = playbackState.currentStation ?: return
@@ -82,9 +89,11 @@ fun NowPlayingBar(
                 val subText = when {
                     playbackState.errorMessage != null -> playbackState.errorMessage
                     playbackState.isBuffering -> "Connecting to live stream..."
+                    sleepTimerState.isActive && sleepTimerState.isFadingOut ->
+                        "Fading out • ${sleepTimerState.formattedRemaining}"
                     !playbackState.icyTitle.isNullOrBlank() -> playbackState.icyTitle
-                    playbackState.sleepTimerMinutesRemaining != null ->
-                        "Sleep timer: ${playbackState.sleepTimerMinutesRemaining}m left"
+                    sleepTimerState.isActive ->
+                        "Sleep in ${sleepTimerState.formattedRemaining}"
                     else -> station.primaryGenre
                 }
                 Text(
@@ -104,32 +113,74 @@ fun NowPlayingBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                IconButton(onClick = onOpenEqualizer) {
+                    Icon(
+                        imageVector = Icons.Rounded.Equalizer,
+                        contentDescription = "Audio Equalizer",
+                        tint = if (equalizerEnabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+
                 Box {
-                    IconButton(onClick = { showTimerMenu = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bedtime,
-                            contentDescription = "Sleep Timer",
-                            tint = if (playbackState.sleepTimerMinutesRemaining != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                    if (sleepTimerState.isActive) {
+                        Surface(
+                            onClick = { showTimerMenu = true },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bedtime,
+                                    contentDescription = "Sleep Timer",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = sleepTimerState.formattedRemaining,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                        )
+                        }
+                    } else {
+                        IconButton(onClick = { showTimerMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = "Sleep Timer",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
+
                     DropdownMenu(
                         expanded = showTimerMenu,
                         onDismissRequest = { showTimerMenu = false }
                     ) {
-                        listOf(null to "Off", 15 to "15 minutes", 30 to "30 minutes", 45 to "45 minutes", 60 to "60 minutes")
-                            .forEach { (mins, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        showTimerMenu = false
-                                        onSetSleepTimer(mins)
-                                    }
-                                )
+                        DropdownMenuItem(
+                            text = { Text("Off") },
+                            onClick = {
+                                showTimerMenu = false
+                                onSetSleepTimer(null)
                             }
+                        )
+                        SleepTimerController.PRESET_MINUTES.forEach { mins ->
+                            DropdownMenuItem(
+                                text = { Text("$mins min") },
+                                onClick = {
+                                    showTimerMenu = false
+                                    onSetSleepTimer(mins)
+                                }
+                            )
+                        }
                     }
                 }
 

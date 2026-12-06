@@ -8,13 +8,17 @@ import `in`.satishyadav.ragaradio.data.CuratedStations
 import `in`.satishyadav.ragaradio.data.model.RadioCountry
 import `in`.satishyadav.ragaradio.data.model.RadioStation
 import `in`.satishyadav.ragaradio.data.repository.RadioRepository
+import `in`.satishyadav.ragaradio.player.EqualizerPreset
+import `in`.satishyadav.ragaradio.player.EqualizerState
 import `in`.satishyadav.ragaradio.player.PlaybackUiState
+import `in`.satishyadav.ragaradio.player.SleepTimerState
 import `in`.satishyadav.ragaradio.ui.theme.DayNightScheduler
 import `in`.satishyadav.ragaradio.ui.theme.ThemeFamily
 import `in`.satishyadav.ragaradio.ui.theme.ThemeMode
 import `in`.satishyadav.ragaradio.ui.theme.ThemePreferences
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +52,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val radioRepo = app.radioRepository
     private val themeRepo = app.themePreferencesRepository
     private val playerController = app.playerController
+    private val equalizerManager = app.equalizerManager
 
     private val _discoverState = MutableStateFlow(DiscoverUiState())
     val discoverState: StateFlow<DiscoverUiState> = combine(
@@ -70,6 +75,9 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val playbackState: StateFlow<PlaybackUiState> = playerController.state
+    val sleepTimerState: StateFlow<SleepTimerState> = playerController.sleepTimerState
+    val equalizerState: StateFlow<EqualizerState> = equalizerManager.state
+    val snackbarEvents: SharedFlow<String> = playerController.snackbarEvents
 
     val themeState: StateFlow<EffectiveThemeState> = combine(
         themeRepo.themePreferences,
@@ -190,6 +198,18 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearPlayerError() {
         playerController.clearError()
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        equalizerManager.setEnabled(enabled)
+    }
+
+    fun selectEqualizerPreset(preset: EqualizerPreset) {
+        equalizerManager.selectPreset(preset)
+    }
+
+    fun setEqualizerBandGain(bandIndex: Int, gainDb: Float) {
+        equalizerManager.setBandGain(bandIndex, gainDb)
     }
 
     fun toggleFavorite(station: RadioStation) {

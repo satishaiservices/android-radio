@@ -24,7 +24,8 @@ data class RadioStationDto(
     val hls: Int = 0
 ) {
     fun toDomain(isFavorite: Boolean = false, lastPlayedAt: Long = 0L): RadioStation? {
-        val resolved = urlResolved.ifBlank { url }.trim()
+        val primary = url.trim()
+        val resolved = urlResolved.ifBlank { primary }.trim()
         val cleanName = name.trim()
         if (stationUuid.isBlank() || cleanName.isBlank() || resolved.isBlank()) {
             return null
@@ -33,6 +34,7 @@ data class RadioStationDto(
             uuid = stationUuid,
             name = cleanName,
             streamUrl = resolved,
+            primaryUrl = primary.ifBlank { resolved },
             faviconUrl = favicon.trim(),
             country = country.trim(),
             countryCode = countryCode.trim().uppercase(),

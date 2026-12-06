@@ -4,6 +4,7 @@ data class RadioStation(
     val uuid: String,
     val name: String,
     val streamUrl: String,
+    val primaryUrl: String = streamUrl,
     val faviconUrl: String,
     val country: String,
     val countryCode: String = "",

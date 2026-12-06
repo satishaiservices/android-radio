@@ -10,11 +10,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
@@ -27,6 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -36,9 +45,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -48,6 +60,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import `in`.satishyadav.ragaradio.ui.RadioViewModel
 import `in`.satishyadav.ragaradio.ui.components.AddCustomStationDialog
+import `in`.satishyadav.ragaradio.ui.components.EqualizerDialog
 import `in`.satishyadav.ragaradio.ui.components.NowPlayingBar
 import `in`.satishyadav.ragaradio.ui.screens.DiscoverScreen
 import `in`.satishyadav.ragaradio.ui.screens.StationCollectionScreen
@@ -97,10 +110,20 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
     val favoritesQuery by viewModel.favoritesQuery.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+    val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val themeState by viewModel.themeState.collectAsStateWithLifecycle()
 
+    val snackbarHostState = remember { SnackbarHostState() }
     var showThemePicker by remember { mutableStateOf(false) }
     var showAddCustomDialog by remember { mutableStateOf(false) }
+    var showEqualizerDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarEvents.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val permissionLauncher = rememberLauncherForActivityResult(
@@ -120,6 +143,7 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -140,6 +164,42 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
                     }
                 },
                 actions = {
+                    if (sleepTimerState.isActive) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bedtime,
+                                    contentDescription = "Active sleep timer",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = sleepTimerState.formattedRemaining,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = { showEqualizerDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Equalizer,
+                            contentDescription = "Audio Equalizer",
+                            tint = if (equalizerState.enabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                     IconButton(onClick = { viewModel.toggleDayNightManual() }) {
                         Icon(
                             imageVector = if (themeState.isDaylight) {
@@ -169,9 +229,12 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
             Column {
                 NowPlayingBar(
                     playbackState = playbackState,
+                    sleepTimerState = sleepTimerState,
+                    equalizerEnabled = equalizerState.enabled,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onStop = viewModel::stopPlayback,
-                    onSetSleepTimer = viewModel::setSleepTimer
+                    onSetSleepTimer = viewModel::setSleepTimer,
+                    onOpenEqualizer = { showEqualizerDialog = true }
                 )
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -265,6 +328,16 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
         AddCustomStationDialog(
             onAdd = viewModel::addCustomStation,
             onDismiss = { showAddCustomDialog = false }
+        )
+    }
+
+    if (showEqualizerDialog) {
+        EqualizerDialog(
+            state = equalizerState,
+            onToggleEnabled = viewModel::setEqualizerEnabled,
+            onSelectPreset = viewModel::selectEqualizerPreset,
+            onBandChange = viewModel::setEqualizerBandGain,
+            onDismiss = { showEqualizerDialog = false }
         )
     }
 }

@@ -15,36 +15,49 @@ import com.google.common.util.concurrent.ListenableFuture
 import `in`.satishyadav.ragaradio.data.model.RadioStation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 data class PlaybackUiState(
     val currentStation: RadioStation? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val icyTitle: String? = null,
-    val errorMessage: String? = null,
-    val sleepTimerMinutesRemaining: Int? = null
+    val errorMessage: String? = null
 )
 
-class RadioPlayerController(context: Context) {
+sealed interface StreamErrorAction {
+    data class RetryPrimaryUrl(val fallbackUrl: String) : StreamErrorAction
+    data class ResetToIdle(val userMessage: String) : StreamErrorAction
+}
 
+class RadioPlayerController(
+    context: Context,
+    private val sleepTimerController: SleepTimerController,
+    private val onReleaseWakeLock: () -> Unit = {}
+) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    val sleepTimerState: StateFlow<SleepTimerState> = sleepTimerController.state
+
+    private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var pendingStation: RadioStation? = null
-    private var sleepTimerJob: Job? = null
+    private var activeUrl: String? = null
+    private var hasAttemptedFallback: Boolean = false
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -71,12 +84,36 @@ class RadioPlayerController(context: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            _state.update {
-                it.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    errorMessage = error.localizedMessage ?: "Unable to play stream"
-                )
+            val station = _state.value.currentStation
+            val action = resolveErrorAction(
+                station = station,
+                currentPlayingUrl = activeUrl,
+                hasAttemptedFallback = hasAttemptedFallback
+            )
+
+            when (action) {
+                is StreamErrorAction.RetryPrimaryUrl -> {
+                    hasAttemptedFallback = true
+                    _state.update { it.copy(isBuffering = true, errorMessage = null) }
+                    mediaController?.let { controller ->
+                        if (station != null) {
+                            startPlayback(controller, station, overrideUrl = action.fallbackUrl)
+                        }
+                    }
+                }
+                is StreamErrorAction.ResetToIdle -> {
+                    mediaController?.stop()
+                    mediaController?.clearMediaItems()
+                    _state.update {
+                        it.copy(
+                            isPlaying = false,
+                            isBuffering = false,
+                            icyTitle = null,
+                            errorMessage = action.userMessage
+                        )
+                    }
+                    _snackbarEvents.tryEmit(action.userMessage)
+                }
             }
         }
     }
@@ -116,6 +153,7 @@ class RadioPlayerController(context: Context) {
     }
 
     fun playStation(station: RadioStation) {
+        hasAttemptedFallback = false
         _state.update {
             it.copy(
                 currentStation = station,
@@ -133,7 +171,14 @@ class RadioPlayerController(context: Context) {
         }
     }
 
-    private fun startPlayback(controller: MediaController, station: RadioStation) {
+    private fun startPlayback(
+        controller: MediaController,
+        station: RadioStation,
+        overrideUrl: String? = null
+    ) {
+        val targetUrl = (overrideUrl ?: station.streamUrl).trim()
+        activeUrl = targetUrl
+
         val metadata = MediaMetadata.Builder()
             .setTitle(station.name)
             .setArtist(station.primaryGenre)
@@ -146,13 +191,14 @@ class RadioPlayerController(context: Context) {
 
         val mediaItemBuilder = MediaItem.Builder()
             .setMediaId(station.uuid)
-            .setUri(station.streamUrl)
+            .setUri(targetUrl)
             .setMediaMetadata(metadata)
 
-        if (station.isHls || station.streamUrl.contains(".m3u8", ignoreCase = true)) {
+        if (station.isHls || targetUrl.contains(".m3u8", ignoreCase = true)) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
         }
 
+        controller.volume = sleepTimerController.state.value.volumeFactor
         controller.setMediaItem(mediaItemBuilder.build())
         controller.prepare()
         controller.play()
@@ -168,10 +214,11 @@ class RadioPlayerController(context: Context) {
         if (controller.isPlaying) {
             controller.pause()
         } else if (controller.mediaItemCount > 0) {
+            controller.volume = 1.0f
             controller.prepare()
             controller.play()
         } else if (current != null) {
-            startPlayback(controller, current)
+            playStation(current)
         }
     }
 
@@ -190,25 +237,22 @@ class RadioPlayerController(context: Context) {
     }
 
     fun setSleepTimer(minutes: Int?) {
-        sleepTimerJob?.cancel()
-        if (minutes == null || minutes <= 0) {
-            _state.update { it.copy(sleepTimerMinutesRemaining = null) }
-            return
-        }
-        sleepTimerJob = scope.launch {
-            for (remaining in minutes downTo 1) {
-                _state.update { it.copy(sleepTimerMinutesRemaining = remaining) }
-                delay(60_000L)
+        sleepTimerController.startMinutes(
+            minutes = minutes,
+            onVolumeChanged = { factor ->
+                mediaController?.volume = factor
+            },
+            onTimerExpired = {
+                mediaController?.pause()
+                onReleaseWakeLock()
             }
-            _state.update { it.copy(sleepTimerMinutesRemaining = null) }
-            stop()
-        }
+        )
     }
 
     fun cancelSleepTimer() {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        _state.update { it.copy(sleepTimerMinutesRemaining = null) }
+        sleepTimerController.cancel { factor ->
+            mediaController?.volume = factor
+        }
     }
 
     fun clearError() {
@@ -221,5 +265,24 @@ class RadioPlayerController(context: Context) {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
+    }
+
+    companion object {
+        const val OFFLINE_ERROR_MESSAGE =
+            "Station stream is currently offline or unreachable. Try another station."
+
+        fun resolveErrorAction(
+            station: RadioStation?,
+            currentPlayingUrl: String?,
+            hasAttemptedFallback: Boolean
+        ): StreamErrorAction {
+            if (station != null && !hasAttemptedFallback) {
+                val primary = station.primaryUrl.trim()
+                if (primary.isNotBlank() && !primary.equals(currentPlayingUrl, ignoreCase = false)) {
+                    return StreamErrorAction.RetryPrimaryUrl(primary)
+                }
+            }
+            return StreamErrorAction.ResetToIdle(OFFLINE_ERROR_MESSAGE)
+        }
     }
 }
