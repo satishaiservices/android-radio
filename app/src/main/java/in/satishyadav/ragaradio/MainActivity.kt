@@ -1,0 +1,266 @@
+package `in`.satishyadav.ragaradio
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import `in`.satishyadav.ragaradio.ui.RadioViewModel
+import `in`.satishyadav.ragaradio.ui.components.AddCustomStationDialog
+import `in`.satishyadav.ragaradio.ui.components.NowPlayingBar
+import `in`.satishyadav.ragaradio.ui.screens.DiscoverScreen
+import `in`.satishyadav.ragaradio.ui.screens.StationCollectionScreen
+import `in`.satishyadav.ragaradio.ui.theme.RagaRadioTheme
+import `in`.satishyadav.ragaradio.ui.theme.ThemePickerDialog
+
+private enum class RadioTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+) {
+    DISCOVER("discover", "Discover", Icons.Rounded.Explore),
+    FAVORITES("favorites", "Favorites", Icons.Rounded.Favorite),
+    RECENT("recent", "Recent", Icons.Rounded.History)
+}
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: RadioViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val themeState by viewModel.themeState.collectAsStateWithLifecycle()
+
+            RagaRadioTheme(
+                themeFamily = themeState.family,
+                isDaylight = themeState.isDaylight
+            ) {
+                RagaRadioAppScreen(viewModel = viewModel)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
+    val context = LocalContext.current
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: RadioTab.DISCOVER.route
+
+    val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
+    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val themeState by viewModel.themeState.collectAsStateWithLifecycle()
+
+    var showThemePicker by remember { mutableStateOf(false) }
+    var showAddCustomDialog by remember { mutableStateOf(false) }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val permissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+            onResult = {}
+        )
+        LaunchedEffect(Unit) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                ),
+                title = {
+                    Column {
+                        Text(
+                            text = "Raga Radio",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = "${themeState.family.displayName} • ${themeState.family.activeVariantName(themeState.isDaylight)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.toggleDayNightManual() }) {
+                        Icon(
+                            imageVector = if (themeState.isDaylight) {
+                                Icons.Rounded.DarkMode
+                            } else {
+                                Icons.Rounded.LightMode
+                            },
+                            contentDescription = if (themeState.isDaylight) {
+                                "Switch to Night theme"
+                            } else {
+                                "Switch to Daylight theme"
+                            },
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(onClick = { showThemePicker = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = "Choose Theme Palette",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            Column {
+                NowPlayingBar(
+                    playbackState = playbackState,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onStop = viewModel::stopPlayback,
+                    onSetSleepTimer = viewModel::setSleepTimer
+                )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    RadioTab.entries.forEach { tab ->
+                        val selected = currentRoute == tab.route
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = {
+                                Icon(imageVector = tab.icon, contentDescription = tab.label)
+                            },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = RadioTab.DISCOVER.route,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            composable(RadioTab.DISCOVER.route) {
+                DiscoverScreen(
+                    state = discoverState,
+                    currentStationUuid = playbackState.currentStation?.uuid,
+                    isPlaying = playbackState.isPlaying,
+                    onSearchQueryChange = viewModel::onSearchQueryChanged,
+                    onSearchSubmit = viewModel::refreshDiscover,
+                    onGenreSelect = viewModel::onGenreSelected,
+                    onRefresh = viewModel::refreshDiscover,
+                    onAddCustomClick = { showAddCustomDialog = true },
+                    onStationPlay = viewModel::playStation,
+                    onStationFavoriteToggle = viewModel::toggleFavorite
+                )
+            }
+            composable(RadioTab.FAVORITES.route) {
+                StationCollectionScreen(
+                    stations = favorites,
+                    emptyTitle = "No favorite stations yet",
+                    emptySubtitle = "Tap the heart on any Raga or world station to save it here.",
+                    isFavoritesTab = true,
+                    currentStationUuid = playbackState.currentStation?.uuid,
+                    isPlaying = playbackState.isPlaying,
+                    onStationPlay = viewModel::playStation,
+                    onStationFavoriteToggle = viewModel::toggleFavorite
+                )
+            }
+            composable(RadioTab.RECENT.route) {
+                StationCollectionScreen(
+                    stations = recentlyPlayed,
+                    emptyTitle = "No recent stations yet",
+                    emptySubtitle = "Stations you listen to will appear here for quick resuming.",
+                    isFavoritesTab = false,
+                    currentStationUuid = playbackState.currentStation?.uuid,
+                    isPlaying = playbackState.isPlaying,
+                    onStationPlay = viewModel::playStation,
+                    onStationFavoriteToggle = viewModel::toggleFavorite
+                )
+            }
+        }
+    }
+
+    if (showThemePicker) {
+        ThemePickerDialog(
+            selectedFamily = themeState.family,
+            selectedMode = themeState.mode,
+            effectiveDaylight = themeState.isDaylight,
+            onSelectFamily = viewModel::selectThemeFamily,
+            onSelectMode = viewModel::selectThemeMode,
+            onDismiss = { showThemePicker = false }
+        )
+    }
+
+    if (showAddCustomDialog) {
+        AddCustomStationDialog(
+            onAdd = viewModel::addCustomStation,
+            onDismiss = { showAddCustomDialog = false }
+        )
+    }
+}

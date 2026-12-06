@@ -1,0 +1,31 @@
+package `in`.satishyadav.ragaradio.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+
+@Database(
+    entities = [StationEntity::class],
+    version = 1,
+    exportSchema = false
+)
+abstract class RagaRadioDatabase : RoomDatabase() {
+
+    abstract fun stationDao(): StationDao
+
+    companion object {
+        @Volatile
+        private var instance: RagaRadioDatabase? = null
+
+        fun getInstance(context: Context): RagaRadioDatabase {
+            return instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    RagaRadioDatabase::class.java,
+                    "raga_radio.db"
+                ).build().also { instance = it }
+            }
+        }
+    }
+}
