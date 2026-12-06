@@ -110,9 +110,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 raga-radio-release.apk raga-radio-release.apk.sha256 --clobber
+            gh release upload v1.0.0 raga-radio-release.apk raga-radio-release.apk.sha256 docs/Raga-Radio-Technical-Blueprint.pdf --clobber
           else
-            gh release create v1.0.0 raga-radio-release.apk raga-radio-release.apk.sha256 \
+            gh release create v1.0.0 raga-radio-release.apk raga-radio-release.apk.sha256 docs/Raga-Radio-Technical-Blueprint.pdf \
               --title "Raga Radio v1.0.0" \
-              --notes "Automated signed release APK build for Raga Radio (Android 10+ / minSdk 29)."
+              --notes "Automated signed release APK build and technical blueprint PDF for Raga Radio (Android 10+ / minSdk 29)."
           fi
