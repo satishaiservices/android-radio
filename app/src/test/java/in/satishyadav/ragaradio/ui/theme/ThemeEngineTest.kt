@@ -3,6 +3,7 @@ package `in`.satishyadav.ragaradio.ui.theme
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalTime
 
 class ThemeEngineTest {
 
@@ -10,6 +11,21 @@ class ThemeEngineTest {
     fun defaultThemeFamily_isCoffee() {
         assertEquals(ThemeFamily.COFFEE, ThemeFamily.DEFAULT)
         assertEquals(5, ThemeFamily.entries.size)
+    }
+
+    @Test
+    fun schedulerBoundaries_switchAllFiveFamiliesAt0559_0600_1759_1800() {
+        val boundary0559 = DayNightScheduler.isDaylight(LocalTime.of(5, 59))
+        val boundary0600 = DayNightScheduler.isDaylight(LocalTime.of(6, 0))
+        val boundary1759 = DayNightScheduler.isDaylight(LocalTime.of(17, 59))
+        val boundary1800 = DayNightScheduler.isDaylight(LocalTime.of(18, 0))
+
+        ThemeFamily.entries.forEach { family ->
+            assertEquals(family.night.background, family.colorScheme(boundary0559).background)
+            assertEquals(family.daylight.background, family.colorScheme(boundary0600).background)
+            assertEquals(family.daylight.primary, family.colorScheme(boundary1759).primary)
+            assertEquals(family.night.primary, family.colorScheme(boundary1800).primary)
+        }
     }
 
     @Test

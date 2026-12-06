@@ -142,4 +142,31 @@ class RadioBrowserApiTest {
         assertEquals("GET", pingReq.method)
         assertTrue(pingReq.path!!.contains("json/url/uuid-1"))
     }
+
+    @Test
+    fun dtoMapping_fallsBackToPrimaryUrlWhenUrlResolvedIsBlank() = runTest {
+        primaryServer.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                [
+                  {
+                    "stationuuid": "uuid-fallback",
+                    "name": "Legacy HTTP Radio",
+                    "url": "http://legacy.radio.example:8000/live",
+                    "url_resolved": "",
+                    "country": "India",
+                    "countrycode": "IN",
+                    "codec": "MP3",
+                    "bitrate": 128
+                  }
+                ]
+                """.trimIndent()
+            )
+        )
+
+        val stations = api.getTopClickedStations().mapNotNull { it.toDomain() }
+        assertEquals(1, stations.size)
+        assertEquals("http://legacy.radio.example:8000/live", stations[0].streamUrl)
+        assertEquals("http://legacy.radio.example:8000/live", stations[0].primaryUrl)
+    }
 }

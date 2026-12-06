@@ -153,10 +153,40 @@ class RadioPlayerController(
     }
 
     fun playStation(station: RadioStation) {
+        val primaryCandidate = station.streamUrl.trim()
+        val targetUrl = when {
+            isValidStreamUrl(primaryCandidate) -> primaryCandidate
+            isValidStreamUrl(station.primaryUrl) -> station.primaryUrl.trim()
+            else -> null
+        }
+
+        if (targetUrl == null) {
+            mediaController?.stop()
+            mediaController?.clearMediaItems()
+            hasAttemptedFallback = true
+            _state.update {
+                it.copy(
+                    currentStation = station,
+                    isPlaying = false,
+                    isBuffering = false,
+                    icyTitle = null,
+                    errorMessage = MALFORMED_URL_MESSAGE
+                )
+            }
+            _snackbarEvents.tryEmit(MALFORMED_URL_MESSAGE)
+            return
+        }
+
+        val normalizedStation = if (targetUrl == station.streamUrl) {
+            station
+        } else {
+            station.copy(streamUrl = targetUrl)
+        }
+
         hasAttemptedFallback = false
         _state.update {
             it.copy(
-                currentStation = station,
+                currentStation = normalizedStation,
                 isBuffering = true,
                 icyTitle = null,
                 errorMessage = null
@@ -164,10 +194,10 @@ class RadioPlayerController(
         }
         val controller = mediaController
         if (controller == null) {
-            pendingStation = station
+            pendingStation = normalizedStation
             connect()
         } else {
-            startPlayback(controller, station)
+            startPlayback(controller, normalizedStation)
         }
     }
 
@@ -270,6 +300,19 @@ class RadioPlayerController(
     companion object {
         const val OFFLINE_ERROR_MESSAGE =
             "Station stream is currently offline or unreachable. Try another station."
+        const val MALFORMED_URL_MESSAGE =
+            "Station stream URL is empty or invalid. Try another station."
+
+        fun isValidStreamUrl(url: String?): Boolean {
+            val trimmed = url?.trim().orEmpty()
+            if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+            val lower = trimmed.lowercase()
+            if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+            val withoutScheme = trimmed.substringAfter("://")
+            val authority = withoutScheme.substringBefore("/").substringBefore("?").substringBefore("#")
+            val host = authority.substringBefore(":")
+            return host.isNotBlank() && !host.startsWith(".")
+        }
 
         fun resolveErrorAction(
             station: RadioStation?,
@@ -278,7 +321,7 @@ class RadioPlayerController(
         ): StreamErrorAction {
             if (station != null && !hasAttemptedFallback) {
                 val primary = station.primaryUrl.trim()
-                if (primary.isNotBlank() && !primary.equals(currentPlayingUrl, ignoreCase = false)) {
+                if (isValidStreamUrl(primary) && !primary.equals(currentPlayingUrl, ignoreCase = false)) {
                     return StreamErrorAction.RetryPrimaryUrl(primary)
                 }
             }

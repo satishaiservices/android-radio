@@ -1,24 +1,25 @@
 package `in`.satishyadav.ragaradio.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,41 +28,39 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.satishyadav.ragaradio.player.PlaybackUiState
-import `in`.satishyadav.ragaradio.player.SleepTimerController
 import `in`.satishyadav.ragaradio.player.SleepTimerState
 
 @Composable
 fun NowPlayingBar(
     playbackState: PlaybackUiState,
     sleepTimerState: SleepTimerState,
-    equalizerEnabled: Boolean,
+    isFavorite: Boolean,
+    onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onStop: () -> Unit,
-    onSetSleepTimer: (Int?) -> Unit,
-    onOpenEqualizer: () -> Unit,
+    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val station = playbackState.currentStation ?: return
-    var showTimerMenu by remember { mutableStateOf(false) }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onExpand),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp
     ) {
         Row(
             modifier = Modifier
@@ -79,22 +78,35 @@ fun NowPlayingBar(
             Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = station.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = station.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (playbackState.isPlaying) {
+                        AnimatedEqualizerBars(isPlaying = true, maxHeight = 14.dp)
+                    }
+                }
+
+                val infoLine = listOfNotNull(
+                    station.country.takeIf { it.isNotBlank() },
+                    station.formatBadge
+                ).joinToString(" • ")
+
                 val subText = when {
                     playbackState.errorMessage != null -> playbackState.errorMessage
                     playbackState.isBuffering -> "Connecting to live stream..."
                     sleepTimerState.isActive && sleepTimerState.isFadingOut ->
                         "Fading out • ${sleepTimerState.formattedRemaining}"
                     !playbackState.icyTitle.isNullOrBlank() -> playbackState.icyTitle
-                    sleepTimerState.isActive ->
-                        "Sleep in ${sleepTimerState.formattedRemaining}"
-                    else -> station.primaryGenre
+                    else -> infoLine.ifBlank { station.primaryGenre }
                 }
                 Text(
                     text = subText,
@@ -113,74 +125,30 @@ fun NowPlayingBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                IconButton(onClick = onOpenEqualizer) {
-                    Icon(
-                        imageVector = Icons.Rounded.Equalizer,
-                        contentDescription = "Audio Equalizer",
-                        tint = if (equalizerEnabled) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
-
-                Box {
-                    if (sleepTimerState.isActive) {
-                        Surface(
-                            onClick = { showTimerMenu = true },
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Bedtime,
-                                    contentDescription = "Sleep Timer",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = if (isFavorite) {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(FavoriteStarGlow.copy(alpha = 0.28f), Color.Transparent)
                                 )
-                                Text(
-                                    text = sleepTimerState.formattedRemaining,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
+                            )
                     } else {
-                        IconButton(onClick = { showTimerMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bedtime,
-                                contentDescription = "Sleep Timer",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Modifier
                     }
-
-                    DropdownMenu(
-                        expanded = showTimerMenu,
-                        onDismissRequest = { showTimerMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Off") },
-                            onClick = {
-                                showTimerMenu = false
-                                onSetSleepTimer(null)
-                            }
+                ) {
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(
+                            imageVector = if (isFavorite) {
+                                Icons.Rounded.Star
+                            } else {
+                                Icons.Rounded.StarOutline
+                            },
+                            contentDescription = if (isFavorite) "Remove favorite" else "Save favorite",
+                            tint = if (isFavorite) FavoriteStarGold else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        SleepTimerController.PRESET_MINUTES.forEach { mins ->
-                            DropdownMenuItem(
-                                text = { Text("$mins min") },
-                                onClick = {
-                                    showTimerMenu = false
-                                    onSetSleepTimer(mins)
-                                }
-                            )
-                        }
                     }
                 }
 
@@ -209,14 +177,6 @@ fun NowPlayingBar(
                             contentDescription = if (playbackState.isPlaying) "Pause" else "Play"
                         )
                     }
-                }
-
-                IconButton(onClick = onStop) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Stop",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

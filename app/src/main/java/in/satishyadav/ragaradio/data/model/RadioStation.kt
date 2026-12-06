@@ -30,12 +30,20 @@ data class RadioStation(
         get() = buildString {
             append(if (codec.isNotBlank()) codec.uppercase() else "STREAM")
             if (bitrate > 0) {
-                append(" • ${bitrate}k")
+                append(" • $bitrate kbps")
             }
             if (isHls) {
                 append(" • HLS")
             }
         }
+}
+
+fun countryFlagEmoji(countryCode: String): String {
+    val clean = countryCode.trim().uppercase()
+    if (clean.length != 2 || !clean.all { it in 'A'..'Z' }) return "🌐"
+    val first = Character.toChars(0x1F1E6 + (clean[0] - 'A'))
+    val second = Character.toChars(0x1F1E6 + (clean[1] - 'A'))
+    return String(first) + String(second)
 }
 
 data class RadioCountry(

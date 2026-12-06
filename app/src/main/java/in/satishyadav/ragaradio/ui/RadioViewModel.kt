@@ -17,12 +17,16 @@ import `in`.satishyadav.ragaradio.ui.theme.ThemeFamily
 import `in`.satishyadav.ragaradio.ui.theme.ThemeMode
 import `in`.satishyadav.ragaradio.ui.theme.ThemePreferences
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -31,7 +35,7 @@ import kotlinx.coroutines.launch
 data class DiscoverUiState(
     val stations: List<RadioStation> = CuratedStations.stations,
     val searchQuery: String = "",
-    val selectedGenre: String = "indian",
+    val selectedGenre: String = "all",
     val selectedCountryCode: String? = null,
     val countries: List<RadioCountry> = RadioRepository.DEFAULT_COUNTRIES,
     val genreFilters: List<Pair<String, String>> = RadioViewModel.DEFAULT_GENRE_FILTERS,
@@ -45,7 +49,7 @@ data class EffectiveThemeState(
     val isDaylight: Boolean = DayNightScheduler.isDaylight()
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as RagaRadioApplication
@@ -99,6 +103,8 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         EffectiveThemeState()
     )
 
+    private val _searchDebounceFlow = MutableStateFlow("")
+
     init {
         playerController.connect()
         viewModelScope.launch {
@@ -106,6 +112,15 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             radioRepo.warmUpMirrors()
             launch { loadFilterMetadata() }
             refreshDiscover()
+        }
+        viewModelScope.launch {
+            _searchDebounceFlow
+                .drop(1)
+                .debounce(350L)
+                .distinctUntilChanged()
+                .collect {
+                    refreshDiscover()
+                }
         }
     }
 
@@ -132,6 +147,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSearchQueryChanged(query: String) {
         _discoverState.update { it.copy(searchQuery = query) }
+        _searchDebounceFlow.value = query.trim()
     }
 
     fun onFavoritesQueryChanged(query: String) {
@@ -252,14 +268,17 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         val DEFAULT_GENRE_FILTERS: List<Pair<String, String>> = listOf(
-            "indian" to "Indian",
-            "raga" to "Raga",
-            "carnatic" to "Carnatic",
+            "all" to "All",
             "classical" to "Classical",
-            "ambient" to "Ambient",
             "jazz" to "Jazz",
-            "world" to "World",
-            "all" to "Top Global"
+            "rock" to "Rock",
+            "pop" to "Pop",
+            "news" to "News",
+            "chill" to "Chill",
+            "lofi" to "Lo-Fi",
+            "electronic" to "Electronic",
+            "bollywood" to "Bollywood",
+            "ambient" to "Ambient"
         )
     }
 }

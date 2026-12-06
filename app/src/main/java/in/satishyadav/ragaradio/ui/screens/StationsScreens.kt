@@ -20,13 +20,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,7 +43,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import `in`.satishyadav.ragaradio.data.model.RadioStation
+import `in`.satishyadav.ragaradio.data.model.countryFlagEmoji
 import `in`.satishyadav.ragaradio.ui.DiscoverUiState
+import `in`.satishyadav.ragaradio.ui.components.CountryPickerBottomSheet
 import `in`.satishyadav.ragaradio.ui.components.StationCard
 
 @Composable
@@ -63,7 +62,7 @@ fun DiscoverScreen(
     onStationPlay: (RadioStation) -> Unit,
     onStationFavoriteToggle: (RadioStation) -> Unit
 ) {
-    var showCountryMenu by remember { mutableStateOf(false) }
+    var showCountrySheet by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -76,9 +75,16 @@ fun DiscoverScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onSearchQueryChange,
-                placeholder = { Text("Search raga, station...") },
+                placeholder = { Text("Search station, tag, or country...") },
                 leadingIcon = {
                     Icon(Icons.Rounded.Search, contentDescription = "Search")
+                },
+                trailingIcon = {
+                    if (state.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                        }
+                    }
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
@@ -99,63 +105,36 @@ fun DiscoverScreen(
                     contentDescription = "Add custom stream",
                     modifier = Modifier.size(18.dp)
                 )
-                Text("Stream")
+                Text("URL")
             }
         }
 
-        // Country + Genre/Tag Filter Bar
+        // Country selector chip + Quick Genre/Tag chips
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "country_picker") {
-                Box {
-                    val activeCountry = state.countries.firstOrNull {
-                        it.countryCode == state.selectedCountryCode
-                    }
-                    FilterChip(
-                        selected = state.selectedCountryCode != null,
-                        onClick = { showCountryMenu = true },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = "Filter by country",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(activeCountry?.countryCode ?: "All Countries")
-                        }
-                    )
-                    DropdownMenu(
-                        expanded = showCountryMenu,
-                        onDismissRequest = { showCountryMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("All Countries") },
-                            onClick = {
-                                showCountryMenu = false
-                                onCountrySelect(null)
-                            }
-                        )
-                        state.countries.forEach { country ->
-                            DropdownMenuItem(
-                                text = {
-                                    val countLabel = if (country.stationCount > 0) {
-                                        " (${country.stationCount})"
-                                    } else {
-                                        ""
-                                    }
-                                    Text("${country.name} (${country.countryCode})$countLabel")
-                                },
-                                onClick = {
-                                    showCountryMenu = false
-                                    onCountrySelect(country.countryCode)
-                                }
-                            )
-                        }
-                    }
+                val activeCountry = state.countries.firstOrNull {
+                    it.countryCode == state.selectedCountryCode
                 }
+                val countryLabel = if (activeCountry != null) {
+                    "${countryFlagEmoji(activeCountry.countryCode)} ${activeCountry.countryCode}"
+                } else {
+                    "Country"
+                }
+                FilterChip(
+                    selected = state.selectedCountryCode != null,
+                    onClick = { showCountrySheet = true },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = "Filter by country",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text(countryLabel) }
+                )
             }
 
             items(state.genreFilters, key = { it.first }) { (tag, label) ->
@@ -186,7 +165,7 @@ fun DiscoverScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(state.stations, key = { it.uuid }) { station ->
@@ -200,44 +179,48 @@ fun DiscoverScreen(
             }
         }
     }
+
+    if (showCountrySheet) {
+        CountryPickerBottomSheet(
+            countries = state.countries,
+            selectedCountryCode = state.selectedCountryCode,
+            onSelectCountry = onCountrySelect,
+            onDismiss = { showCountrySheet = false }
+        )
+    }
 }
 
 @Composable
-fun StationCollectionScreen(
+fun FavoritesScreen(
     stations: List<RadioStation>,
-    emptyTitle: String,
-    emptySubtitle: String,
-    isFavoritesTab: Boolean,
-    searchQuery: String = "",
-    onSearchQueryChange: ((String) -> Unit)? = null,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     currentStationUuid: String?,
     isPlaying: Boolean,
     onStationPlay: (RadioStation) -> Unit,
     onStationFavoriteToggle: (RadioStation) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        if (isFavoritesTab && onSearchQueryChange != null) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = { Text("Filter saved favorites...") },
-                leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = "Filter favorites")
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(Icons.Rounded.Clear, contentDescription = "Clear filter")
-                        }
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            placeholder = { Text("Filter saved favorites...") },
+            leadingIcon = {
+                Icon(Icons.Rounded.Search, contentDescription = "Filter favorites")
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Rounded.Clear, contentDescription = "Clear filter")
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-        }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        )
 
         if (stations.isEmpty()) {
             Box(
@@ -248,24 +231,24 @@ fun StationCollectionScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
-                        imageVector = if (isFavoritesTab) Icons.Rounded.FavoriteBorder else Icons.Rounded.History,
+                        imageVector = Icons.Rounded.StarOutline,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(48.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = if (isFavoritesTab && searchQuery.isNotBlank()) {
+                        text = if (searchQuery.isNotBlank()) {
                             "No favorites match \"$searchQuery\""
                         } else {
-                            emptyTitle
+                            "No favorite stations yet"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = emptySubtitle,
+                        text = "Tap the star on any station in Discover to save it locally for instant offline access.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -275,7 +258,7 @@ fun StationCollectionScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(stations, key = { it.uuid }) { station ->

@@ -74,7 +74,7 @@ class RadioRepository(
         return runCatching {
             mirrorResolver.resolveMirrors()
             val remoteDtos = if (cleanQuery != null || cleanCountry != null || cleanTag != null) {
-                api.searchStations(
+                val primaryResults = api.searchStations(
                     name = cleanQuery,
                     countryCode = cleanCountry,
                     tag = cleanTag,
@@ -84,6 +84,18 @@ class RadioRepository(
                     limit = 60,
                     offset = offset.takeIf { it > 0 }
                 )
+                if (primaryResults.isEmpty() && cleanQuery != null && cleanTag == null) {
+                    api.searchStations(
+                        tag = cleanQuery.lowercase(),
+                        countryCode = cleanCountry,
+                        order = "clickcount",
+                        reverse = true,
+                        hideBroken = true,
+                        limit = 60
+                    )
+                } else {
+                    primaryResults
+                }
             } else {
                 api.getTopClickedStations(count = 50, hideBroken = true)
             }

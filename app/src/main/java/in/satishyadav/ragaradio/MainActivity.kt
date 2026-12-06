@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,64 +19,53 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
+import `in`.satishyadav.ragaradio.player.SleepTimerController
 import `in`.satishyadav.ragaradio.ui.RadioViewModel
+import `in`.satishyadav.ragaradio.ui.components.AboutDialog
 import `in`.satishyadav.ragaradio.ui.components.AddCustomStationDialog
 import `in`.satishyadav.ragaradio.ui.components.EqualizerDialog
 import `in`.satishyadav.ragaradio.ui.components.NowPlayingBar
+import `in`.satishyadav.ragaradio.ui.components.NowPlayingSheet
 import `in`.satishyadav.ragaradio.ui.screens.DiscoverScreen
-import `in`.satishyadav.ragaradio.ui.screens.StationCollectionScreen
+import `in`.satishyadav.ragaradio.ui.screens.FavoritesScreen
 import `in`.satishyadav.ragaradio.ui.theme.RagaRadioTheme
 import `in`.satishyadav.ragaradio.ui.theme.ThemePickerDialog
-
-private enum class RadioTab(
-    val route: String,
-    val label: String,
-    val icon: ImageVector
-) {
-    DISCOVER("discover", "Discover", Icons.Rounded.Explore),
-    FAVORITES("favorites", "Favorites", Icons.Rounded.Favorite),
-    RECENT("recent", "Recent", Icons.Rounded.History)
-}
 
 class MainActivity : ComponentActivity() {
 
@@ -101,23 +91,22 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
     val context = LocalContext.current
-    val navController = rememberNavController()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: RadioTab.DISCOVER.route
-
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val favoritesQuery by viewModel.favoritesQuery.collectAsStateWithLifecycle()
-    val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val themeState by viewModel.themeState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    var showThemePicker by remember { mutableStateOf(false) }
-    var showAddCustomDialog by remember { mutableStateOf(false) }
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var showSleepMenu by remember { mutableStateOf(false) }
     var showEqualizerDialog by remember { mutableStateOf(false) }
+    var showThemePicker by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var showAddCustomDialog by remember { mutableStateOf(false) }
+    var showNowPlayingSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
         viewModel.snackbarEvents.collect { message ->
@@ -141,6 +130,17 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
         }
     }
 
+    val currentStation = playbackState.currentStation
+    val isCurrentFavorite = currentStation != null && favorites.any { it.uuid == currentStation.uuid }
+
+    val statusSubtitle = when {
+        playbackState.isBuffering && currentStation != null -> "Connecting: ${currentStation.name}"
+        playbackState.isPlaying && !playbackState.icyTitle.isNullOrBlank() -> playbackState.icyTitle!!
+        playbackState.isPlaying && currentStation != null -> "Live: ${currentStation.name}"
+        currentStation != null -> "Paused: ${currentStation.name}"
+        else -> "${themeState.family.displayName} • ${themeState.family.activeVariantName(themeState.isDaylight)}"
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -154,45 +154,90 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
                     Column {
                         Text(
                             text = "Raga Radio",
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${themeState.family.displayName} • ${themeState.family.activeVariantName(themeState.isDaylight)}",
+                            text = statusSubtitle,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
                 actions = {
-                    if (sleepTimerState.isActive) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    // Sleep Timer IconButton + Active Countdown Badge
+                    Box {
+                        if (sleepTimerState.isActive) {
+                            Surface(
+                                onClick = { showSleepMenu = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bedtime,
+                                        contentDescription = "Sleep Timer",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = sleepTimerState.formattedRemaining,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { showSleepMenu = true },
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Bedtime,
-                                    contentDescription = "Active sleep timer",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
+                                    contentDescription = "Sleep Timer",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Text(
-                                    text = sleepTimerState.formattedRemaining,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showSleepMenu,
+                            onDismissRequest = { showSleepMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Off") },
+                                onClick = {
+                                    showSleepMenu = false
+                                    viewModel.setSleepTimer(null)
+                                }
+                            )
+                            SleepTimerController.PRESET_MINUTES.forEach { mins ->
+                                DropdownMenuItem(
+                                    text = { Text("$mins min") },
+                                    onClick = {
+                                        showSleepMenu = false
+                                        viewModel.setSleepTimer(mins)
+                                    }
                                 )
                             }
                         }
                     }
-                    IconButton(onClick = { showEqualizerDialog = true }) {
+
+                    // 10-Band Equalizer IconButton
+                    IconButton(
+                        onClick = { showEqualizerDialog = true },
+                        modifier = Modifier.size(40.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Equalizer,
-                            contentDescription = "Audio Equalizer",
+                            contentDescription = "10-Band Equalizer",
                             tint = if (equalizerState.enabled) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -200,79 +245,94 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
                             }
                         )
                     }
-                    IconButton(onClick = { viewModel.toggleDayNightManual() }) {
+
+                    // Theme Palette Picker
+                    IconButton(
+                        onClick = { showThemePicker = true },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = "Theme Palette",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    // Instant Day/Night Toggle
+                    IconButton(
+                        onClick = { viewModel.toggleDayNightManual() },
+                        modifier = Modifier.size(40.dp)
+                    ) {
                         Icon(
                             imageVector = if (themeState.isDaylight) {
                                 Icons.Rounded.DarkMode
                             } else {
                                 Icons.Rounded.LightMode
                             },
-                            contentDescription = if (themeState.isDaylight) {
-                                "Switch to Night theme"
-                            } else {
-                                "Switch to Daylight theme"
-                            },
+                            contentDescription = "Toggle Day/Night",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    IconButton(onClick = { showThemePicker = true }) {
+
+                    // Info / About IconButton
+                    IconButton(
+                        onClick = { showAboutDialog = true },
+                        modifier = Modifier.size(40.dp)
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = "Choose Theme Palette",
-                            tint = MaterialTheme.colorScheme.primary
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "About Raga Radio",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             )
         },
         bottomBar = {
-            Column {
-                NowPlayingBar(
-                    playbackState = playbackState,
-                    sleepTimerState = sleepTimerState,
-                    equalizerEnabled = equalizerState.enabled,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onStop = viewModel::stopPlayback,
-                    onSetSleepTimer = viewModel::setSleepTimer,
-                    onOpenEqualizer = { showEqualizerDialog = true }
-                )
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    RadioTab.entries.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = {
-                                Icon(imageVector = tab.icon, contentDescription = tab.label)
-                            },
-                            label = { Text(tab.label) }
-                        )
-                    }
+            NowPlayingBar(
+                playbackState = playbackState,
+                sleepTimerState = sleepTimerState,
+                isFavorite = isCurrentFavorite,
+                onExpand = { showNowPlayingSheet = true },
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onToggleFavorite = {
+                    currentStation?.let { viewModel.toggleFavorite(it) }
                 }
-            }
+            )
         }
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = RadioTab.DISCOVER.route,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            composable(RadioTab.DISCOVER.route) {
+            PrimaryTabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = MaterialTheme.colorScheme.background
+            ) {
+                Tab(
+                    selected = selectedTabIndex == 0,
+                    onClick = { selectedTabIndex = 0 },
+                    text = { Text("Discover") }
+                )
+                Tab(
+                    selected = selectedTabIndex == 1,
+                    onClick = { selectedTabIndex = 1 },
+                    text = {
+                        val favLabel = if (favorites.isNotEmpty()) {
+                            "Favorites (${favorites.size})"
+                        } else {
+                            "Favorites"
+                        }
+                        Text(favLabel)
+                    }
+                )
+            }
+
+            if (selectedTabIndex == 0) {
                 DiscoverScreen(
                     state = discoverState,
-                    currentStationUuid = playbackState.currentStation?.uuid,
+                    currentStationUuid = currentStation?.uuid,
                     isPlaying = playbackState.isPlaying,
                     onSearchQueryChange = viewModel::onSearchQueryChanged,
                     onSearchSubmit = viewModel::refreshDiscover,
@@ -283,34 +343,33 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
                     onStationPlay = viewModel::playStation,
                     onStationFavoriteToggle = viewModel::toggleFavorite
                 )
-            }
-            composable(RadioTab.FAVORITES.route) {
-                StationCollectionScreen(
+            } else {
+                FavoritesScreen(
                     stations = favorites,
-                    emptyTitle = "No favorite stations yet",
-                    emptySubtitle = "Tap the heart on any Raga or world station to save it here.",
-                    isFavoritesTab = true,
                     searchQuery = favoritesQuery,
                     onSearchQueryChange = viewModel::onFavoritesQueryChanged,
-                    currentStationUuid = playbackState.currentStation?.uuid,
-                    isPlaying = playbackState.isPlaying,
-                    onStationPlay = viewModel::playStation,
-                    onStationFavoriteToggle = viewModel::toggleFavorite
-                )
-            }
-            composable(RadioTab.RECENT.route) {
-                StationCollectionScreen(
-                    stations = recentlyPlayed,
-                    emptyTitle = "No recent stations yet",
-                    emptySubtitle = "Stations you listen to will appear here for quick resuming.",
-                    isFavoritesTab = false,
-                    currentStationUuid = playbackState.currentStation?.uuid,
+                    currentStationUuid = currentStation?.uuid,
                     isPlaying = playbackState.isPlaying,
                     onStationPlay = viewModel::playStation,
                     onStationFavoriteToggle = viewModel::toggleFavorite
                 )
             }
         }
+    }
+
+    if (showNowPlayingSheet && currentStation != null) {
+        NowPlayingSheet(
+            playbackState = playbackState,
+            sleepTimerState = sleepTimerState,
+            equalizerEnabled = equalizerState.enabled,
+            isFavorite = isCurrentFavorite,
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onStop = viewModel::stopPlayback,
+            onToggleFavorite = { viewModel.toggleFavorite(currentStation) },
+            onSetSleepTimer = viewModel::setSleepTimer,
+            onOpenEqualizer = { showEqualizerDialog = true },
+            onDismiss = { showNowPlayingSheet = false }
+        )
     }
 
     if (showThemePicker) {
@@ -339,5 +398,9 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
             onBandChange = viewModel::setEqualizerBandGain,
             onDismiss = { showEqualizerDialog = false }
         )
+    }
+
+    if (showAboutDialog) {
+        AboutDialog(onDismiss = { showAboutDialog = false })
     }
 }

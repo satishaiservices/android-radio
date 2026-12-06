@@ -92,6 +92,12 @@ class StationDaoAndPreferencesTest {
         val filteredByName = favoriteDao.searchFavorites("Darbar").first()
         assertEquals(listOf("s1"), filteredByName.map { it.stationUuid })
 
+        // Duplicate stationuuid upsert prevents duplicates and updates cleanly
+        favoriteDao.upsert(fav2.copy(name = "Carnatic Evening HD", addedAt = 3_000L))
+        val afterDuplicateUpsert = favoriteDao.observeFavorites().first()
+        assertEquals(2, afterDuplicateUpsert.size)
+        assertEquals("Carnatic Evening HD", afterDuplicateUpsert.first().name)
+
         // One-tap toggle off removes favorite
         assertFalse(favoriteDao.toggleFavorite(fav1))
         assertEquals(listOf("s2"), favoriteDao.observeFavorites().first().map { it.stationUuid })
