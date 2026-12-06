@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,19 +31,88 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --no-daemon
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Package APK and compute SHA-256
+      - name: Prepare release signing keystore
+        id: signing
+        shell: bash
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk raga-radio.apk
-          sha256sum raga-radio.apk > raga-radio.apk.sha256
-          cat raga-radio.apk.sha256
+          KEYSTORE_PATH="${{ runner.temp }}/raga-radio-release.p12"
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            echo "$SECRET_KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "keystore_file=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+            echo "store_pass=$SECRET_STORE_PASS" >> "$GITHUB_OUTPUT"
+            echo "key_alias=$SECRET_KEY_ALIAS" >> "$GITHUB_OUTPUT"
+            echo "key_pass=$SECRET_KEY_PASS" >> "$GITHUB_OUTPUT"
+          else
+            FALLBACK_PASS="ragaradio-ci-release"
+            FALLBACK_ALIAS="ragaradio"
+            keytool -genkeypair \
+              -v \
+              -storetype PKCS12 \
+              -keystore "$KEYSTORE_PATH" \
+              -alias "$FALLBACK_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$FALLBACK_PASS" \
+              -keypass "$FALLBACK_PASS" \
+              -dname "CN=Satish Yadav, OU=RagaRadio, O=satishyadav.in, L=Bengaluru, S=KA, C=IN"
+            echo "keystore_file=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+            echo "store_pass=$FALLBACK_PASS" >> "$GITHUB_OUTPUT"
+            echo "key_alias=$FALLBACK_ALIAS" >> "$GITHUB_OUTPUT"
+            echo "key_pass=$FALLBACK_PASS" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Upload APK and checksum artifacts
+      - name: Build debug and signed release APKs
+        env:
+          RAGARADIO_KEYSTORE_FILE: ${{ steps.signing.outputs.keystore_file }}
+          RAGARADIO_KEYSTORE_PASSWORD: ${{ steps.signing.outputs.store_pass }}
+          RAGARADIO_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          RAGARADIO_KEY_PASSWORD: ${{ steps.signing.outputs.key_pass }}
+        run: ./gradlew assembleDebug assembleRelease --no-daemon
+
+      - name: Package APKs and compute SHA-256
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk raga-radio-release.apk
+          cp app/build/outputs/apk/release/app-release.apk raga-radio.apk
+          cp app/build/outputs/apk/debug/app-debug.apk raga-radio-debug.apk
+          sha256sum raga-radio-release.apk > raga-radio-release.apk.sha256
+          sha256sum raga-radio.apk > raga-radio.apk.sha256
+          sha256sum raga-radio-debug.apk > raga-radio-debug.apk.sha256
+          cat raga-radio-release.apk.sha256
+          cat raga-radio-debug.apk.sha256
+
+      - name: Upload signed release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: raga-radio-release-apk
+          path: |
+            raga-radio-release.apk
+            raga-radio-release.apk.sha256
+            raga-radio.apk
+            raga-radio.apk.sha256
+
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: raga-radio-debug-apk
           path: |
-            raga-radio.apk
-            raga-radio.apk.sha256
+            raga-radio-debug.apk
+            raga-radio-debug.apk.sha256
+
+      - name: Publish signed release APK to GitHub Releases
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 raga-radio-release.apk raga-radio-release.apk.sha256 --clobber
+          else
+            gh release create v1.0.0 raga-radio-release.apk raga-radio-release.apk.sha256 \
+              --title "Raga Radio v1.0.0" \
+              --notes "Automated signed release APK build for Raga Radio (Android 10+ / minSdk 29)."
+          fi
