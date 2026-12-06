@@ -10,38 +10,35 @@ import java.util.concurrent.TimeUnit
 
 object NetworkModule {
 
-    const val DEFAULT_RADIO_BROWSER_URL = "https://de1.api.radio-browser.info/"
-
     val json: Json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
         isLenient = true
     }
 
-    fun createOkHttpClient(): OkHttpClient {
+    fun createOkHttpClient(
+        mirrorResolver: RadioMirrorResolver = RadioMirrorResolver()
+    ): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC
         }
         return OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val request = chain.request().newBuilder()
-                    .header("User-Agent", "RagaRadio/1.0 (Android)")
-                    .build()
-                chain.proceed(request)
-            }
+            .addInterceptor(RadioBrowserInterceptor(mirrorResolver))
             .addInterceptor(logging)
             .build()
     }
 
     fun createRadioBrowserApi(
-        baseUrl: String = DEFAULT_RADIO_BROWSER_URL,
-        okHttpClient: OkHttpClient = createOkHttpClient()
+        baseUrl: String = RadioMirrorResolver.FALLBACK_MIRROR,
+        mirrorResolver: RadioMirrorResolver = RadioMirrorResolver(),
+        okHttpClient: OkHttpClient = createOkHttpClient(mirrorResolver)
     ): RadioBrowserApi {
+        val normalizedBase = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
         val contentType = "application/json".toMediaType()
         return Retrofit.Builder()
-            .baseUrl(baseUrl)
+            .baseUrl(normalizedBase)
             .client(okHttpClient)
             .addConverterFactory(json.asConverterFactory(contentType))
             .build()

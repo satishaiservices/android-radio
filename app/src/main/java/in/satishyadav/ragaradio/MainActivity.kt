@@ -94,6 +94,7 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
 
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val favoritesQuery by viewModel.favoritesQuery.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val themeState by viewModel.themeState.collectAsStateWithLifecycle()
@@ -213,6 +214,7 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
                     onSearchQueryChange = viewModel::onSearchQueryChanged,
                     onSearchSubmit = viewModel::refreshDiscover,
                     onGenreSelect = viewModel::onGenreSelected,
+                    onCountrySelect = viewModel::onCountrySelected,
                     onRefresh = viewModel::refreshDiscover,
                     onAddCustomClick = { showAddCustomDialog = true },
                     onStationPlay = viewModel::playStation,
@@ -225,6 +227,8 @@ private fun RagaRadioAppScreen(viewModel: RadioViewModel) {
                     emptyTitle = "No favorite stations yet",
                     emptySubtitle = "Tap the heart on any Raga or world station to save it here.",
                     isFavoritesTab = true,
+                    searchQuery = favoritesQuery,
+                    onSearchQueryChange = viewModel::onFavoritesQueryChanged,
                     currentStationUuid = playbackState.currentStation?.uuid,
                     isPlaying = playbackState.isPlaying,
                     onStationPlay = viewModel::playStation,

@@ -6,12 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [StationEntity::class],
-    version = 1,
+    entities = [FavoriteStationEntity::class, StationEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class RagaRadioDatabase : RoomDatabase() {
 
+    abstract fun favoriteStationDao(): FavoriteStationDao
     abstract fun stationDao(): StationDao
 
     companion object {
@@ -24,7 +25,11 @@ abstract class RagaRadioDatabase : RoomDatabase() {
                     context.applicationContext,
                     RagaRadioDatabase::class.java,
                     "raga_radio.db"
-                ).build().also { instance = it }
+                )
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

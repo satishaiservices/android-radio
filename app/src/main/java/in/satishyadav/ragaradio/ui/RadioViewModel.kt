@@ -5,16 +5,21 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import `in`.satishyadav.ragaradio.RagaRadioApplication
 import `in`.satishyadav.ragaradio.data.CuratedStations
+import `in`.satishyadav.ragaradio.data.model.RadioCountry
 import `in`.satishyadav.ragaradio.data.model.RadioStation
+import `in`.satishyadav.ragaradio.data.repository.RadioRepository
 import `in`.satishyadav.ragaradio.player.PlaybackUiState
 import `in`.satishyadav.ragaradio.ui.theme.DayNightScheduler
 import `in`.satishyadav.ragaradio.ui.theme.ThemeFamily
 import `in`.satishyadav.ragaradio.ui.theme.ThemeMode
 import `in`.satishyadav.ragaradio.ui.theme.ThemePreferences
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -23,6 +28,9 @@ data class DiscoverUiState(
     val stations: List<RadioStation> = CuratedStations.stations,
     val searchQuery: String = "",
     val selectedGenre: String = "indian",
+    val selectedCountryCode: String? = null,
+    val countries: List<RadioCountry> = RadioRepository.DEFAULT_COUNTRIES,
+    val genreFilters: List<Pair<String, String>> = RadioViewModel.DEFAULT_GENRE_FILTERS,
     val isLoading: Boolean = false,
     val statusNote: String? = null
 )
@@ -33,6 +41,7 @@ data class EffectiveThemeState(
     val isDaylight: Boolean = DayNightScheduler.isDaylight()
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as RagaRadioApplication
@@ -43,15 +52,18 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val _discoverState = MutableStateFlow(DiscoverUiState())
     val discoverState: StateFlow<DiscoverUiState> = combine(
         _discoverState,
-        radioRepo.observeFavorites()
-    ) { discover, favorites ->
-        val favoriteIds = favorites.map { it.uuid }.toSet()
+        radioRepo.observeFavoriteIds()
+    ) { discover, favoriteIds ->
         discover.copy(
             stations = discover.stations.map { it.copy(isFavorite = favoriteIds.contains(it.uuid)) }
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DiscoverUiState())
 
-    val favorites: StateFlow<List<RadioStation>> = radioRepo.observeFavorites()
+    private val _favoritesQuery = MutableStateFlow("")
+    val favoritesQuery: StateFlow<String> = _favoritesQuery.asStateFlow()
+
+    val favorites: StateFlow<List<RadioStation>> = _favoritesQuery
+        .flatMapLatest { query -> radioRepo.observeFavorites(query) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val recentlyPlayed: StateFlow<List<RadioStation>> = radioRepo.observeRecentlyPlayed()
@@ -83,7 +95,30 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         playerController.connect()
         viewModelScope.launch {
             radioRepo.ensureSeeded()
+            radioRepo.warmUpMirrors()
+            launch { loadFilterMetadata() }
             refreshDiscover()
+        }
+    }
+
+    private suspend fun loadFilterMetadata() {
+        val remoteCountries = radioRepo.fetchCountries()
+        val remoteTags = radioRepo.fetchTags()
+        val mergedGenres = buildList {
+            addAll(DEFAULT_GENRE_FILTERS)
+            val existingKeys = map { it.first.lowercase() }.toSet()
+            remoteTags.take(16).forEach { tag ->
+                val key = tag.name.lowercase()
+                if (!existingKeys.contains(key)) {
+                    add(key to tag.name.replaceFirstChar { it.uppercase() })
+                }
+            }
+        }
+        _discoverState.update {
+            it.copy(
+                countries = remoteCountries.ifEmpty { RadioRepository.DEFAULT_COUNTRIES },
+                genreFilters = mergedGenres
+            )
         }
     }
 
@@ -91,8 +126,17 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         _discoverState.update { it.copy(searchQuery = query) }
     }
 
+    fun onFavoritesQueryChanged(query: String) {
+        _favoritesQuery.value = query
+    }
+
     fun onGenreSelected(genre: String) {
         _discoverState.update { it.copy(selectedGenre = genre) }
+        refreshDiscover()
+    }
+
+    fun onCountrySelected(countryCode: String?) {
+        _discoverState.update { it.copy(selectedCountryCode = countryCode) }
         refreshDiscover()
     }
 
@@ -102,6 +146,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             _discoverState.update { it.copy(isLoading = true, statusNote = null) }
             val result = radioRepo.discoverStations(
                 query = current.searchQuery,
+                countryCode = current.selectedCountryCode,
                 genreTag = current.selectedGenre
             )
             result.onSuccess { list ->
@@ -186,7 +231,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        val GENRE_FILTERS: List<Pair<String, String>> = listOf(
+        val DEFAULT_GENRE_FILTERS: List<Pair<String, String>> = listOf(
             "indian" to "Indian",
             "raga" to "Raga",
             "carnatic" to "Carnatic",

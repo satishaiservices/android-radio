@@ -6,10 +6,13 @@ data class RadioStation(
     val streamUrl: String,
     val faviconUrl: String,
     val country: String,
+    val countryCode: String = "",
     val language: String,
     val tags: String,
     val codec: String,
     val bitrate: Int,
+    val votes: Int = 0,
+    val clickCount: Int = 0,
     val isHls: Boolean = false,
     val isFavorite: Boolean = false,
     val isCustom: Boolean = false,
@@ -33,3 +36,14 @@ data class RadioStation(
             }
         }
 }
+
+data class RadioCountry(
+    val name: String,
+    val countryCode: String,
+    val stationCount: Int
+)
+
+data class RadioTag(
+    val name: String,
+    val stationCount: Int
+)
