@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "in.satishyadav.ragaradio"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "in.satishyadav.ragaradio"
